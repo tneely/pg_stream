@@ -49,6 +49,22 @@ jobs:
       - name: Tests
         run: cargo test --no-default-features --features "${{ matrix.features }}"
 
+  minimum:
+    name: Minimum dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Pin the minimums in Cargo.toml
+        run: |
+          cargo update tokio --precise 1.38.0
+          cargo update bytes --precise 1.7.0
+
+      - name: Tests
+        run: cargo test --all-features
+
   live:
     name: Live integration
     runs-on: ubuntu-latest

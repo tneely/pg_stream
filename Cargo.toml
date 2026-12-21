@@ -18,8 +18,9 @@ tokio = ["dep:tokio"]
 startup = ["dep:base64", "dep:getrandom", "dep:hmac", "dep:md5", "dep:sha2"]
 
 [dependencies]
-bytes = "1.11"
-tokio = { version = "1.52", optional = true, default-features = false }
+# The oldest versions CI tests. Raise one only to use something newer.
+bytes = "1.7"
+tokio = { version = "1.38", optional = true, default-features = false }
 
 # Crypto dependencies for authentication
 base64 = { version = "0.23", optional = true }

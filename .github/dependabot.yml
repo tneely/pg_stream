@@ -9,6 +9,8 @@ updates:
     directory: "/"   # path to your Cargo.toml
     schedule:
       interval: "monthly"
+    # A higher minimum in Cargo.toml is forced on every user of the crate.
+    versioning-strategy: "increase-if-necessary"
     commit-message:
       prefix: "chore"
     groups:
