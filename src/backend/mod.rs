@@ -9,7 +9,7 @@
 //! Postgres sends names, tags and error text in the session's
 //! `client_encoding`. Accessors return `&str` and drop everything from the
 //! first byte that is not valid UTF-8, so run sessions with
-//! `client_encoding=UTF8` (the [`Startup`](crate::startup::Startup) default).
+//! `client_encoding=UTF8`.
 //! Column *values* are never interpreted and are always returned as bytes.
 
 mod auth;

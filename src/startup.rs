@@ -101,8 +101,6 @@ impl<'a> Startup<'a> {
 
     /// Sets a run-time parameter for the session, such as `application_name`
     /// or `search_path`, replacing any earlier value.
-    ///
-    /// `client_encoding` is sent as `UTF8` unless set here.
     pub fn parameter(&mut self, name: &'a str, value: &'a str) -> &mut Self {
         let mut parameters = self.parameters.iter_mut();
         match parameters.find(|(existing, _)| *existing == name) {
@@ -182,9 +180,6 @@ impl<'a> Startup<'a> {
     pub async fn handshake<S: Transport>(&mut self, conn: &mut Connection<S>) -> Result<Session> {
         let mut parameters = vec![("user", self.user)];
         parameters.extend(&self.parameters);
-        if !self.sets("client_encoding") {
-            parameters.push(("client_encoding", "UTF8"));
-        }
         conn.startup_message(self.protocol, parameters);
 
         let mut session = Session::new(self.protocol);
@@ -205,11 +200,6 @@ impl<'a> Startup<'a> {
             }
             conn.buf().append(&mut reply);
         }
-    }
-
-    fn sets(&self, name: &str) -> bool {
-        let mut names = self.parameters.iter().map(|(name, _)| *name);
-        names.any(|existing| existing == name)
     }
 
     fn require_password(&self) -> Result<&'a str, AuthError> {

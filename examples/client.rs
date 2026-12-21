@@ -48,6 +48,7 @@ async fn main() -> Result<(), Error> {
     let (database, password) = (env::var("PGDATABASE").ok(), env::var("PGPASSWORD").ok());
 
     let mut startup = Startup::new(&user);
+    startup.parameter("client_encoding", "UTF8");
     if let Some(database) = &database {
         startup.database(database);
     }

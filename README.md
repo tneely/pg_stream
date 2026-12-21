@@ -32,6 +32,7 @@ async fn main() -> pg_stream::Result<()> {
     stream.set_nodelay(true)?;
     let mut startup = Startup::new("postgres");
     startup.database("mydb").password("secret");
+    startup.parameter("client_encoding", "UTF8");
     let (mut conn, session) = startup.connect(stream).await?;
     println!("server version: {:?}", session.parameter("server_version"));
 
@@ -433,6 +434,6 @@ tests/server.sh stop
 - **No SQL injection protection** - sanitize your own inputs
 - **No connection pooling** - one connection per `Connection`
 - **Manual resource management** - close statements and portals yourself
-- **Values are bytes** - column and parameter values are not interpreted; names, tags and error text are returned as `&str` and expect `client_encoding` to be `UTF8`, which `Startup` requests
+- **Values are bytes** - column and parameter values are not interpreted; names, tags and error text are returned as `&str` and expect `client_encoding` to be `UTF8`
 - **No SASLprep** - a SCRAM password with non-ASCII characters must be given in the form it was set in
 - **No built-in encryption** - bring your own TLS stream; GSSAPI encryption is not supported

@@ -123,10 +123,7 @@ fn trust_reports_the_session() {
 
     let (version, parameters) = startup_packet(&server);
     assert_eq!(version, [0, 3, 0, 0]);
-    assert_eq!(
-        parameters,
-        pairs(&[("user", "alice"), ("client_encoding", "UTF8")])
-    );
+    assert_eq!(parameters, pairs(&[("user", "alice")]));
 }
 
 #[test]

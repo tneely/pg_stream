@@ -86,6 +86,7 @@ fn sqlstate(error: Error) -> String {
 async fn startup_reports_the_session() {
     let mut startup = Startup::new("postgres");
     startup.parameter("application_name", "live");
+    startup.parameter("client_encoding", "UTF8");
     let Some((conn, session)) = connect_as(&mut startup).await else {
         return;
     };

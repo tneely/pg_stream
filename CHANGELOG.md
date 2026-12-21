@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1
+
+### Changed
+
+- `Startup` no longer sends `client_encoding=UTF8` by default. Set it with
+  `Startup::parameter`.
+
 ## 0.3.0
 
 The connection and message layers were redesigned for this release. Every
