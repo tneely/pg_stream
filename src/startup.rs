@@ -185,21 +185,15 @@ impl<'a> Startup<'a> {
         conn.startup_message(self.protocol, parameters);
 
         let mut session = Session::new(self.protocol);
-        let mut authenticator = Authenticator::new(self);
-        // Replies are composed here because a received message borrows the
-        // connection for as long as it is being looked at.
-        let mut reply = Vec::new();
+        Authenticator::new(self).run(conn, &mut session).await?;
         loop {
             match conn.recv_past_notices().await? {
-                Message::Authentication(request) => authenticator.answer(request, &mut reply)?,
-                Message::NegotiateProtocolVersion(offer) => session.negotiate(offer.minor_version),
                 Message::ParameterStatus(status) => session.report(status.name, status.value),
                 Message::BackendKeyData(key) => session.backend_key = Some(key.to_owned()),
                 Message::ErrorResponse(error) => return Err(Error::Server(error.to_error())),
-                Message::ReadyForQuery(_) => return authenticator.finish(session),
+                Message::ReadyForQuery(_) => return Ok(session),
                 other => return Err(Error::unexpected(other.code(), "a startup message")),
             }
-            conn.buf().append(&mut reply);
         }
     }
 
@@ -271,6 +265,28 @@ impl<'s, 'a> Authenticator<'s, 'a> {
         }
     }
 
+    /// Answers the server until it declares authentication successful, and
+    /// accepts nothing else from it.
+    async fn run<S: Transport>(
+        mut self,
+        conn: &mut Connection<S>,
+        session: &mut Session,
+    ) -> Result<()> {
+        // Replies are composed here because a received message borrows the
+        // connection for as long as it is being looked at.
+        let mut reply = Vec::new();
+        while !matches!(self.exchange, Exchange::Authenticated) {
+            match conn.recv_past_notices().await? {
+                Message::Authentication(request) => self.answer(request, &mut reply)?,
+                Message::NegotiateProtocolVersion(offer) => session.negotiate(offer.minor_version),
+                Message::ErrorResponse(error) => return Err(Error::Server(error.to_error())),
+                other => return Err(Error::unexpected(other.code(), "AuthenticationOk")),
+            }
+            conn.buf().append(&mut reply);
+        }
+        Ok(())
+    }
+
     /// Settles on the method the server asked for, if the caller allows it.
     fn choose(&mut self, method: AuthMethod) -> Result<(), AuthError> {
         let allowed = self.startup.allowed;
@@ -331,15 +347,6 @@ impl<'s, 'a> Authenticator<'s, 'a> {
             _ => return Err(out_of_order),
         }
         Ok(())
-    }
-
-    /// Ends the handshake at the server's ReadyForQuery, which only means
-    /// anything once the server has declared authentication successful.
-    fn finish(self, session: Session) -> Result<Session> {
-        match self.exchange {
-            Exchange::Authenticated => Ok(session),
-            _ => Err(Error::unexpected(code::READY_FOR_QUERY, "AuthenticationOk")),
-        }
     }
 
     fn start_sasl(

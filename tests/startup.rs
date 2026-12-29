@@ -378,7 +378,7 @@ fn a_server_must_prove_it_knows_the_password() {
 /// that does not know the password would go about it.
 #[test]
 fn the_session_does_not_open_without_authentication_ok() {
-    let greeting = [parameter_status("server_version", "18.0"), ready(b'I')].concat();
+    let greeting = ready(b'I');
     let premature = ProtocolError::Unexpected {
         code: b'Z',
         expected: "AuthenticationOk",
@@ -665,6 +665,25 @@ fn anything_else_during_startup_is_a_protocol_error() {
         matches!(&error, Error::Protocol(e) if *e == unexpected),
         "{error:?}"
     );
+}
+
+/// Whoever answered could send them without end.
+#[test]
+fn parameters_are_not_accepted_before_authentication() {
+    let key = message(b'K', &[0, 0, 0, 42, 1, 2, 3, 4]);
+    for early in [parameter_status("server_version", "18.0"), key] {
+        let (server, stream) = pair();
+        server.reply(0, &early);
+        let unexpected = ProtocolError::Unexpected {
+            code: early[0],
+            expected: "AuthenticationOk",
+        };
+        let error = failure(&mut Startup::new("alice"), stream);
+        assert!(
+            matches!(&error, Error::Protocol(e) if *e == unexpected),
+            "{error:?}"
+        );
+    }
 }
 
 #[test]

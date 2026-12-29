@@ -146,9 +146,12 @@ impl<S> Connection<S> {
         }
     }
 
-    /// Limits the size of the messages this connection will accept, to bound
-    /// the memory a server can make it use. The default is the protocol's own
-    /// maximum of 1 GiB.
+    /// Limits the size of the messages this connection will accept, and so the
+    /// memory it takes to receive one. The default is the protocol's own maximum
+    /// of 1 GiB.
+    ///
+    /// It does not limit how many are kept while a [`flush`](Self::flush) waits
+    /// for the server to take more.
     pub fn set_max_message_len(&mut self, max: usize) {
         self.read.max_message_len = max;
     }
