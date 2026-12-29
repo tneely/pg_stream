@@ -413,6 +413,12 @@ fn negotiate_protocol_version() {
         ["_pq_.a", "_pq_.b"]
     );
 
+    // As PostgreSQL sends it, with the major version.
+    let Message::NegotiateProtocolVersion(offer) = parse(b'v', b"\0\x03\0\x02\0\0\0\0") else {
+        panic!("not a NegotiateProtocolVersion");
+    };
+    assert_eq!(offer.minor_version, 2);
+
     malformed(b'v', b"\0\0\0\0\0\0\0");
     malformed(b'v', b"\0\0\0\0\0\0\0\x02_pq_.a\0");
     malformed(b'v', b"\0\0\0\0\0\0\0\x01_pq_.a\0_pq_.b\0");

@@ -174,14 +174,18 @@ fn one_startup_opens_several_sessions() {
 
 #[test]
 fn the_server_can_negotiate_the_protocol_down() {
-    let (server, stream) = pair();
-    // Minor version 0, and one protocol option it did not recognize.
-    let negotiate = message(b'v', b"\0\0\0\0\0\0\0\x01_pq_.extension\0");
-    server.reply(0, &[negotiate, welcome()].concat());
+    // Version 3.0, as PostgreSQL sends it and as the documentation has it.
+    for version in [[0, 3, 0, 0], [0, 0, 0, 0]] {
+        let (server, stream) = pair();
+        // One protocol option was not recognized.
+        let options = b"\0\0\0\x01_pq_.extension\0";
+        let negotiate = message(b'v', &[&version[..], options].concat());
+        server.reply(0, &[negotiate, welcome()].concat());
 
-    let mut startup = Startup::new("alice");
-    let (_, session) = connect(startup.protocol(ProtocolVersion::V3_2), stream).unwrap();
-    assert_eq!(session.protocol, ProtocolVersion::V3_0);
+        let mut startup = Startup::new("alice");
+        let (_, session) = connect(startup.protocol(ProtocolVersion::V3_2), stream).unwrap();
+        assert_eq!(session.protocol, ProtocolVersion::V3_0);
+    }
 }
 
 #[test]

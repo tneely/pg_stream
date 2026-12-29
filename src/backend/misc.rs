@@ -208,7 +208,9 @@ pub struct NegotiateProtocolVersion<'a> {
 impl<'a> NegotiateProtocolVersion<'a> {
     pub(crate) fn try_parse(body: &'a [u8]) -> Option<Self> {
         let mut cursor = Cursor(body);
-        let minor_version = cursor.u32()?;
+        // Documented as the minor version, but PostgreSQL sends the major
+        // one along.
+        let minor_version = cursor.u32()? & 0xffff;
         let count = cursor.u32()?;
         let options = cursor.0;
 

@@ -66,14 +66,19 @@ jobs:
         run: cargo test --all-features
 
   live:
-    name: Live integration
+    name: Live integration (PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        postgres: [17, 18]
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
 
       - name: Start Postgres
+        env:
+          PGSTREAM_TEST_IMAGE: postgres:${{ matrix.postgres }}
         run: tests/server.sh start
 
       - name: Tests
