@@ -6,6 +6,7 @@ mod mock;
 use std::{
     collections::VecDeque,
     io::{self, Read, Write},
+    panic::{AssertUnwindSafe, catch_unwind},
     pin::pin,
     task::Poll,
 };
@@ -14,7 +15,9 @@ use mock::*;
 use pg_stream::{
     Blocking, Completion, Connection, Error, Format, Frontend, Message, ProtocolError, Response,
     backend::{BackendKey, DataRow, TransactionStatus},
-    block_on, cancel, params, request_tls,
+    block_on, cancel,
+    frontend::params_with,
+    params, request_tls,
 };
 
 fn connection() -> (Server, Connection<Stream>) {
@@ -199,6 +202,36 @@ fn reading_sends_what_is_queued() {
     expected.query("SELECT 1");
     assert_eq!(server.received(), expected);
     assert_eq!(server.flushes(), 1);
+}
+
+/// A pool can hand a connection out again after a task that held it panicked.
+#[test]
+fn a_message_whose_encoder_panics_is_not_sent() {
+    type Encoder<'a> = &'a dyn Fn(&mut Connection<Stream>);
+    let too_many = vec![0i16; 65536];
+    let encoders: [Encoder; 3] = [
+        &|conn| _ = conn.bind("", "", &too_many[..], Format::Text),
+        &|conn| _ = conn.function_call(1, &too_many[..], Format::Text),
+        &|conn| {
+            let params = params_with(Format::Text, |values| {
+                values.bytes(b"written before the panic");
+                values.write(|_| panic!("this value has no encoding"));
+            });
+            conn.bind("", "", params, Format::Text);
+        },
+    ];
+
+    for encode in encoders {
+        let (server, mut conn) = connection();
+        conn.parse("", "SELECT $1", &[]);
+        catch_unwind(AssertUnwindSafe(|| encode(&mut conn))).unwrap_err();
+        conn.sync();
+        now(conn.flush()).unwrap();
+
+        let mut expected = Vec::new();
+        expected.parse("", "SELECT $1", &[]).sync();
+        assert_eq!(server.received(), expected);
+    }
 }
 
 #[test]
