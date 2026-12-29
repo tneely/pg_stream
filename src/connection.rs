@@ -159,7 +159,8 @@ impl<S> Connection<S> {
     }
 
     /// The NoticeResponse, NotificationResponse and ParameterStatus messages
-    /// that arrived during [`Response`]s since this was last called.
+    /// that arrived during [`Response`]s since this was last called, and any
+    /// NoticeResponse that arrived while the session was opened.
     ///
     /// The server may send these at any time, so responses set them aside
     /// rather than treat them as replies. Up to 256 KiB are kept; call this
@@ -332,6 +333,18 @@ impl<S: Transport> Connection<S> {
             None => self.wait_for_message().await?,
         };
         Ok(Message::parse(code, self.take(code, body_len))?)
+    }
+
+    /// Like [`recv`](Self::recv), but sets notices aside.
+    #[cfg(feature = "startup")]
+    pub(crate) async fn recv_past_notices(&mut self) -> Result<Message<'_>> {
+        loop {
+            let (code, body_len) = self.wait_for_message().await?;
+            if code != code::NOTICE_RESPONSE {
+                return Ok(Message::parse(code, self.take(code, body_len))?);
+            }
+            self.set_aside(code, body_len)?;
+        }
     }
 
     /// Like [`recv`](Self::recv), but returns an owned [`Frame`] that can be

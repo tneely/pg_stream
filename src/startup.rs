@@ -173,7 +173,9 @@ impl<'a> Startup<'a> {
     }
 
     /// Opens a session on a connection that has not exchanged anything yet.
-    /// On success the connection is ready for queries.
+    /// On success the connection is ready for queries, and
+    /// [`async_messages`](Connection::async_messages) has any notices that came
+    /// with the greeting.
     ///
     /// A handshake cannot be resumed. If it fails, or this future is dropped
     /// before it finishes, close the connection.
@@ -188,12 +190,11 @@ impl<'a> Startup<'a> {
         // connection for as long as it is being looked at.
         let mut reply = Vec::new();
         loop {
-            match conn.recv().await? {
+            match conn.recv_past_notices().await? {
                 Message::Authentication(request) => authenticator.answer(request, &mut reply)?,
                 Message::NegotiateProtocolVersion(offer) => session.negotiate(offer.minor_version),
                 Message::ParameterStatus(status) => session.report(status.name, status.value),
                 Message::BackendKeyData(key) => session.backend_key = Some(key.to_owned()),
-                Message::NoticeResponse(_) => {}
                 Message::ErrorResponse(error) => return Err(Error::Server(error.to_error())),
                 Message::ReadyForQuery(_) => return authenticator.finish(session),
                 other => return Err(Error::unexpected(other.code(), "a startup message")),

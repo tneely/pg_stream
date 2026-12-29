@@ -11,7 +11,7 @@ use pg_stream::{
     AuthError, AuthMethod, Connection, Error, Message, ProtocolError, ProtocolVersion, Result,
     ScramError,
     auth::{GssProvider, md5_password},
-    backend::TransactionStatus,
+    backend::{AsyncMessage, TransactionStatus},
     startup::{Session, Startup},
 };
 
@@ -205,6 +205,11 @@ fn a_connection_is_ready_to_use_after_the_handshake() {
     match now(conn.recv()).unwrap() {
         Message::NoticeResponse(notice) => assert_eq!(notice.message(), "after"),
         other => panic!("unexpected {other:?}"),
+    }
+    // One that arrived before is kept.
+    match conn.async_messages().collect::<Vec<_>>()[..] {
+        [AsyncMessage::Notice(notice)] => assert_eq!(notice.message(), "before"),
+        ref other => panic!("unexpected {other:?}"),
     }
 }
 
