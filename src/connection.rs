@@ -170,7 +170,9 @@ impl<S> Connection<S> {
     }
 
     /// The queue of messages to send. Whole messages encoded elsewhere can
-    /// be appended to it directly.
+    /// be appended to it directly. To take back messages that no write has
+    /// picked up, truncate it to the length it had before them, and call `buf`
+    /// again before appending others.
     ///
     /// A write takes what it sends out of the queue, so an empty queue does
     /// not mean that everything has been written. [`unsent`](Self::unsent)

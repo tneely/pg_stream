@@ -873,6 +873,24 @@ fn a_copy_can_be_ended_before_it_is_seen_to_start() {
     }
 }
 
+/// As a Parse has to be when the parameters of its Bind do not encode.
+#[test]
+fn a_message_can_be_taken_out_before_it_is_sent() {
+    let (server, mut conn) = connection();
+    let mark = conn.buf().len();
+    conn.parse("", "SELECT $1", &[]);
+    conn.buf().truncate(mark);
+
+    conn.query("COPY t FROM STDIN")
+        .copy_data(b"1\n")
+        .copy_done();
+    server.send(&copy_in_response());
+    server.send(&command_complete("COPY 1")).send(&ready(b'I'));
+    let mut response = conn.response();
+    assert_eq!(now(response.finish()).unwrap(), TransactionStatus::Idle);
+    assert_eq!(client_messages(&server.received()).len(), 3);
+}
+
 #[test]
 fn finish_refuses_to_wait_on_a_copy_nobody_is_ending() {
     let (server, mut conn) = connection();
