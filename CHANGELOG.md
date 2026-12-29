@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.2
+
+### Fixed
+
+- Startup handles PostgreSQL's negotiated protocol version, retains server
+  notices for `Connection::async_messages`, and accepts session parameters
+  after authentication. `Session::parameter` returns the latest value when a
+  parameter is reported more than once.
+- Startup rejects NUL bytes in parameter names and values.
+- SCRAM channel binding supports certificates signed with RSASSA-PSS or SHA-224.
+- The send queue tracks messages correctly after truncation and rolls back a
+  partially encoded message if its encoder panics.
+- Responses preserve fatal server errors when PostgreSQL ends a session.
+  Formatted server errors also include the server hint when present.
+
+### Changed
+
+- Lowered the minimum supported versions to Tokio 1.38 and bytes 1.7.
+- Documented the expected form of non-ASCII SCRAM passwords and the need for a
+  read timeout alongside a write timeout.
+
 ## 0.3.1
 
 ### Changed
