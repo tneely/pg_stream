@@ -435,5 +435,5 @@ tests/server.sh stop
 - **No connection pooling** - one connection per `Connection`
 - **Manual resource management** - close statements and portals yourself
 - **Values are bytes** - column and parameter values are not interpreted; names, tags and error text are returned as `&str` and expect `client_encoding` to be `UTF8`
-- **No SASLprep** - a SCRAM password with non-ASCII characters must be given in the form it was set in
+- **No SASLprep** - PostgreSQL normalizes a SCRAM password with SASLprep (RFC 4013) before it stores it; one with non-ASCII characters must be given in that form, or unchanged if SASLprep rejects it
 - **No built-in encryption** - bring your own TLS stream; GSSAPI encryption is not supported

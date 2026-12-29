@@ -118,6 +118,9 @@ impl<'a> Startup<'a> {
     }
 
     /// The password to answer cleartext, MD5 and SCRAM requests with.
+    ///
+    /// For SCRAM, one with non-ASCII characters has to be given in the form that
+    /// PostgreSQL stores; see [`Scram::new`].
     pub fn password(&mut self, password: &'a str) -> &mut Self {
         self.password = Some(password);
         self
