@@ -140,9 +140,12 @@ impl<'a> ErrorResponse<'a> {
 impl fmt::Display for ErrorResponse<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}: {}", self.severity(), self.message())?;
-        match self.code() {
-            "" => Ok(()),
-            code => write!(f, " (SQLSTATE {code})"),
+        if !self.code().is_empty() {
+            write!(f, " (SQLSTATE {})", self.code())?;
+        }
+        match self.hint() {
+            Some(hint) => write!(f, ", hint: {hint}"),
+            None => Ok(()),
         }
     }
 }

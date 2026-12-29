@@ -133,6 +133,9 @@ impl StdError for ProtocolError {}
 
 /// An owned ErrorResponse.
 ///
+/// Displays the severity, message, SQLSTATE code and hint. The detail is left
+/// out, because it can contain values of a row.
+///
 /// Field text that is not valid UTF-8 has been replaced lossily.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ServerError(Box<str>);
