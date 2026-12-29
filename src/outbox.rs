@@ -33,7 +33,18 @@ pub(crate) struct Outbox {
 impl Outbox {
     /// The messages queued and not yet picked up for sending.
     pub fn queue(&mut self) -> &mut Vec<u8> {
+        self.follow_cut();
         &mut self.queue
+    }
+
+    /// Takes the scanner back with a queue that a caller has cut back. That is
+    /// only done to where a message begins.
+    #[inline]
+    fn follow_cut(&mut self) {
+        if self.queue.len() < self.scanned {
+            self.scanned = self.queue.len();
+            self.scanner = FrameScanner::default();
+        }
     }
 
     /// The number of bytes not yet written.
@@ -54,6 +65,7 @@ impl Outbox {
         write: impl FnOnce(&mut Vec<u8>) -> R,
         mut message: impl FnMut(u8),
     ) -> R {
+        self.follow_cut();
         let start = self.queue.len();
         let result = write(&mut self.queue);
         if let Some(code) = self.encoded_at(start) {
@@ -78,9 +90,8 @@ impl Outbox {
     /// Calls `message` with the code of each message queued since the last
     /// call.
     pub fn scan(&mut self, message: impl FnMut(u8)) {
-        // The queue only grows at its end, short of a caller cutting it back.
-        let unscanned = self.queue.get(self.scanned..).unwrap_or_default();
-        self.scanner.feed(unscanned, message);
+        self.follow_cut();
+        self.scanner.feed(&self.queue[self.scanned..], message);
         self.scanned = self.queue.len();
     }
 
