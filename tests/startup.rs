@@ -4,7 +4,7 @@
 
 mod mock;
 
-use std::{error::Error as StdError, pin::pin};
+use std::{error::Error as StdError, io, pin::pin};
 
 use mock::*;
 use pg_stream::{
@@ -180,6 +180,24 @@ fn one_startup_opens_several_sessions() {
                 .any(|bytes| bytes == database)
         );
         assert_eq!(sent[1], (b'p', b"secret\0".to_vec()));
+    }
+}
+
+#[test]
+fn a_startup_parameter_cannot_add_others() {
+    let smuggled = "app\0user\0postgres";
+    let mut in_a_value = Startup::new("alice");
+    in_a_value.parameter("application_name", smuggled);
+    let mut in_a_name = Startup::new("alice");
+    in_a_name.parameter(smuggled, "app");
+
+    for startup in [&mut in_a_value, &mut in_a_name, &mut Startup::new(smuggled)] {
+        let (server, stream) = pair();
+        match connect(startup, stream) {
+            Err(Error::Io(error)) => assert_eq!(error.kind(), io::ErrorKind::InvalidInput),
+            other => panic!("expected an I/O error, got {:?}", other.err()),
+        }
+        assert!(server.received().is_empty());
     }
 }
 

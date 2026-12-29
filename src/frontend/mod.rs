@@ -9,15 +9,16 @@
 //! and nothing is allocated beyond the buffer itself.
 //!
 //! Statement, portal and other names are sent as given. An empty name selects
-//! the unnamed statement or portal. A name or query containing a NUL byte
-//! makes the server reject the message.
+//! the unnamed statement or portal. A name or query must not contain a NUL
+//! byte, which ends it on the wire: the server takes the rest for the next
+//! field, and usually rejects the message.
 //!
 //! # Panics
 //!
 //! Encoding panics rather than write something the protocol cannot express:
-//! a message of more than 2 GiB, or more than 65535 parameters, parameter
-//! types or format codes. It also panics when a message does not fit a buffer
-//! that cannot grow, such as a slice.
+//! a message of more than 2 GiB, more than 65535 parameters, parameter types
+//! or format codes, or a NUL byte in a startup parameter. It also panics when
+//! a message does not fit a buffer that cannot grow, such as a slice.
 
 mod params;
 
@@ -350,6 +351,10 @@ pub trait Frontend {
     }
 
     /// StartupMessage: opens a session. `parameters` must include `user`.
+    ///
+    /// # Panics
+    ///
+    /// If a name or value contains a NUL byte.
     fn startup_message<'a>(
         &mut self,
         version: ProtocolVersion,
@@ -360,8 +365,10 @@ pub trait Frontend {
             buf.put(&[0; 4]);
             buf.put(&version.as_u32().to_be_bytes());
             for (name, value) in parameters {
-                put_cstr(buf, name);
-                put_cstr(buf, value);
+                for text in [name, value] {
+                    assert!(!text.contains('\0'), "a startup parameter contains NUL");
+                    put_cstr(buf, text);
+                }
             }
             buf.put(&[0]);
             patch_len(buf, start);

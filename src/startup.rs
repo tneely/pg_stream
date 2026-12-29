@@ -1,6 +1,8 @@
 //! Opening a session: the startup packet, authentication, and the server's
 //! greeting.
 
+use std::io;
+
 use crate::{
     AuthError, AuthMethod, Connection, Error, Frontend, ProtocolVersion, Result, Transport,
     auth::{ChannelBinding, GssProvider, Scram, ScramProof, md5_password, tls_server_end_point},
@@ -101,6 +103,9 @@ impl<'a> Startup<'a> {
 
     /// Sets a run-time parameter for the session, such as `application_name`
     /// or `search_path`, replacing any earlier value.
+    ///
+    /// If the name or the value contains a NUL byte, connecting fails with
+    /// [`InvalidInput`](std::io::ErrorKind::InvalidInput).
     pub fn parameter(&mut self, name: &'a str, value: &'a str) -> &mut Self {
         let mut parameters = self.parameters.iter_mut();
         match parameters.find(|(existing, _)| *existing == name) {
@@ -188,6 +193,13 @@ impl<'a> Startup<'a> {
     pub async fn handshake<S: Transport>(&mut self, conn: &mut Connection<S>) -> Result<Session> {
         let mut parameters = vec![("user", self.user)];
         parameters.extend(&self.parameters);
+        // A NUL ends a value on the wire, and the server takes the rest for
+        // more parameters.
+        let mut text = parameters.iter().flat_map(|&(name, value)| [name, value]);
+        if text.any(|text| text.contains('\0')) {
+            let reason = "a startup parameter contains a NUL byte";
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, reason).into());
+        }
         conn.startup_message(self.protocol, parameters);
 
         let mut session = Session::new(self.protocol);
