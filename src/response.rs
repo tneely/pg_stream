@@ -293,7 +293,7 @@ impl<S: Transport> Response<'_, S> {
     /// If one of the skipped replies is an ErrorResponse, it is returned once
     /// the cycle has ended, so a failure cannot go unnoticed. That includes
     /// errors raised by the Sync itself, such as a deferred constraint failing
-    /// at commit.
+    /// at commit, and the reason the server gives for closing the connection.
     ///
     /// A COPY FROM STDIN that has not been ended cannot be skipped, since the
     /// server is waiting for the client. That is reported as an unexpected
@@ -307,6 +307,12 @@ impl<S: Transport> Response<'_, S> {
             if code == code::ERROR_RESPONSE && self.phase == Phase::Open {
                 self.unreported = Some(self.reject(code, body_len, "ReadyForQuery"));
                 continue;
+            }
+            if self.conn.ends_session(code, body_len) {
+                // An earlier error goes first, and this one is left for the
+                // next read.
+                let unreported = self.unreported.take();
+                return Err(unreported.unwrap_or_else(|| self.conn.take_error(body_len)));
             }
             if self.conn.starts_open_copy(code) {
                 return Err(Error::unexpected(code, "ReadyForQuery"));

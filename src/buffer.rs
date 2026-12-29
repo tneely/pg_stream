@@ -108,6 +108,12 @@ impl ReadBuffer {
         }
     }
 
+    /// The body of the message [`peek`](Self::peek) reported.
+    pub fn body(&self, body_len: usize) -> &[u8] {
+        let body = self.start + HEADER_LEN;
+        &self.buf[body..body + body_len]
+    }
+
     /// Consumes the message [`peek`](Self::peek) reported and returns its body.
     #[inline]
     pub fn take(&mut self, body_len: usize) -> &[u8] {
