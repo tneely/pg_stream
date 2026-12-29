@@ -65,9 +65,9 @@ pub struct Scram {
 impl Scram {
     /// Starts an exchange.
     ///
-    /// The password is used as given: it is not normalized with SASLprep, so
-    /// a password containing non-ASCII characters only matches if it was set
-    /// in the same normalized form.
+    /// The password is used as given. PostgreSQL normalizes it with SASLprep
+    /// (RFC 4013) before it stores it, so one with non-ASCII characters has to
+    /// be given in that form. One that SASLprep rejects is stored unchanged.
     pub fn new(password: &str, binding: ChannelBinding) -> Self {
         let mut nonce = [0u8; 18];
         getrandom::fill(&mut nonce).expect("the operating system provides randomness");
