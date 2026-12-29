@@ -21,7 +21,7 @@
 
 mod params;
 
-use std::{convert::Infallible, io::Cursor};
+use std::{convert::Infallible, io::Cursor, mem};
 
 use bytes::BytesMut;
 
@@ -434,7 +434,7 @@ impl<'a> Frontend for &'a mut [u8] {
     type Buf = Cursor<&'a mut [u8]>;
 
     fn with_buf<R>(&mut self, write: impl FnOnce(&mut Self::Buf) -> R) -> R {
-        let mut cursor = Cursor::new(std::mem::take(self));
+        let mut cursor = Cursor::new(mem::take(self));
         let result = write(&mut cursor);
         let written = cursor.written();
         *self = cursor.into_inner().split_at_mut(written).1;
@@ -499,7 +499,7 @@ fn named<'f, F: Frontend + ?Sized>(to: &'f mut F, code: u8, kind: u8, name: &str
 }
 
 /// Writes a message whose length is only known once its body is written. If
-/// the body fails, the message is removed again.
+/// the body fails or panics, the message is removed again.
 #[inline]
 fn measured<B: Buffer, E>(
     buf: &mut B,
@@ -507,15 +507,26 @@ fn measured<B: Buffer, E>(
     body: impl FnOnce(&mut B) -> Result<(), E>,
 ) -> Result<(), E> {
     let start = buf.written();
-    buf.put(&[code, 0, 0, 0, 0]);
-    match body(buf) {
-        Ok(()) => patch_len(buf, start + 1),
-        Err(e) => {
-            buf.truncate(start);
-            return Err(e);
-        }
-    }
+    let message = Unfinished { buf, start };
+    message.buf.put(&[code, 0, 0, 0, 0]);
+    body(message.buf)?;
+    patch_len(message.buf, start + 1);
+    mem::forget(message);
     Ok(())
+}
+
+/// Removes a message that is still being written when it is dropped.
+struct Unfinished<'a, B: Buffer> {
+    buf: &'a mut B,
+    start: usize,
+}
+
+impl<B: Buffer> Drop for Unfinished<'_, B> {
+    // Always, or `measured` would keep the guard in memory for the call.
+    #[inline(always)]
+    fn drop(&mut self) {
+        self.buf.truncate(self.start);
+    }
 }
 
 /// Fills in a length field at `at` that covers everything from there on.
