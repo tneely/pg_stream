@@ -11,7 +11,7 @@ use pg_stream::{
     AuthError, AuthMethod, Connection, Error, Message, ProtocolError, ProtocolVersion, Result,
     ScramError,
     auth::{GssProvider, md5_password},
-    backend::TransactionStatus,
+    backend::{AsyncMessage, TransactionStatus},
     startup::{Session, Startup},
 };
 
@@ -127,6 +127,17 @@ fn trust_reports_the_session() {
 }
 
 #[test]
+fn a_parameter_reported_again_has_its_latest_value() {
+    let (server, stream) = pair();
+    let encoding = |value| parameter_status("client_encoding", value);
+    let greeting = [encoding("UTF8"), encoding("LATIN1"), ready(b'I')].concat();
+    server.reply(0, &[authentication(OK, b""), greeting].concat());
+
+    let (_, session) = connect(&mut Startup::new("alice"), stream).unwrap();
+    assert_eq!(session.parameter("client_encoding"), Some("LATIN1"));
+}
+
+#[test]
 fn parameters_are_sent_once_in_order() {
     let (server, stream) = pair();
     server.reply(0, &welcome());
@@ -194,6 +205,11 @@ fn a_connection_is_ready_to_use_after_the_handshake() {
     match now(conn.recv()).unwrap() {
         Message::NoticeResponse(notice) => assert_eq!(notice.message(), "after"),
         other => panic!("unexpected {other:?}"),
+    }
+    // One that arrived before is kept.
+    match conn.async_messages().collect::<Vec<_>>()[..] {
+        [AsyncMessage::Notice(notice)] => assert_eq!(notice.message(), "before"),
+        ref other => panic!("unexpected {other:?}"),
     }
 }
 
@@ -362,7 +378,7 @@ fn a_server_must_prove_it_knows_the_password() {
 /// that does not know the password would go about it.
 #[test]
 fn the_session_does_not_open_without_authentication_ok() {
-    let greeting = [parameter_status("server_version", "18.0"), ready(b'I')].concat();
+    let greeting = ready(b'I');
     let premature = ProtocolError::Unexpected {
         code: b'Z',
         expected: "AuthenticationOk",
@@ -649,6 +665,25 @@ fn anything_else_during_startup_is_a_protocol_error() {
         matches!(&error, Error::Protocol(e) if *e == unexpected),
         "{error:?}"
     );
+}
+
+/// Whoever answered could send them without end.
+#[test]
+fn parameters_are_not_accepted_before_authentication() {
+    let key = message(b'K', &[0, 0, 0, 42, 1, 2, 3, 4]);
+    for early in [parameter_status("server_version", "18.0"), key] {
+        let (server, stream) = pair();
+        server.reply(0, &early);
+        let unexpected = ProtocolError::Unexpected {
+            code: early[0],
+            expected: "AuthenticationOk",
+        };
+        let error = failure(&mut Startup::new("alice"), stream);
+        assert!(
+            matches!(&error, Error::Protocol(e) if *e == unexpected),
+            "{error:?}"
+        );
+    }
 }
 
 #[test]
