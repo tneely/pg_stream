@@ -136,6 +136,9 @@ impl<'a> Startup<'a> {
     /// that a server impersonating the real one cannot relay the exchange.
     /// Without it, a server that insists on channel binding cannot be
     /// authenticated to.
+    ///
+    /// Leave it out if the certificate is signed with Ed25519, which PostgreSQL
+    /// cannot bind to, or with SHA-3, which is not supported here.
     pub fn server_certificate(&mut self, der: &'a [u8]) -> &mut Self {
         self.server_certificate = Some(der);
         self

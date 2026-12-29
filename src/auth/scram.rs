@@ -12,7 +12,7 @@ use std::fmt;
 
 use base64::{Engine, engine::general_purpose::STANDARD as BASE64};
 use hmac::{Hmac, KeyInit, Mac};
-use sha2::{Digest, Sha256, Sha384, Sha512};
+use sha2::{Digest, Sha224, Sha256, Sha384, Sha512};
 
 use crate::ScramError;
 
@@ -226,39 +226,69 @@ fn pbkdf2(password: &[u8], salt: &[u8], iterations: u32) -> [u8; 32] {
 /// Computes the `tls-server-end-point` channel binding data for a server
 /// certificate in DER form: the certificate hashed with the hash of its
 /// signature algorithm, or SHA-256 where that is MD5 or SHA-1.
+///
+/// SHA-3 is not supported, and neither is Ed25519, which names no hash.
+/// PostgreSQL cannot bind to an Ed25519 certificate either.
 pub fn tls_server_end_point(certificate: &[u8]) -> Result<Vec<u8>, ScramError> {
-    // sha384WithRSAEncryption, sha512WithRSAEncryption, ecdsa-with-SHA384 and
-    // ecdsa-with-SHA512, as DER-encoded OID contents.
+    // DER-encoded OID contents. RSASSA-PSS names its hash in its parameters,
+    // the other signature algorithms stand for one.
+    const RSASSA_PSS: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a];
+    const SHA224_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0e];
     const SHA384_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0c];
     const SHA512_RSA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0d];
+    const SHA224_ECDSA: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x01];
     const SHA384_ECDSA: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x03];
     const SHA512_ECDSA: &[u8] = &[0x2a, 0x86, 0x48, 0xce, 0x3d, 0x04, 0x03, 0x04];
+    const SHA224: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x04];
+    const SHA384: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x02];
+    const SHA512: &[u8] = &[0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04, 0x02, 0x03];
 
     let algorithm = signature_algorithm(certificate).ok_or(ScramError::InvalidCertificate)?;
-    Ok(match algorithm {
-        SHA384_RSA | SHA384_ECDSA => Sha384::digest(certificate).to_vec(),
-        SHA512_RSA | SHA512_ECDSA => Sha512::digest(certificate).to_vec(),
+    let hash = match algorithm {
+        // Without a hash in the parameters, it is SHA-1.
+        (RSASSA_PSS, parameters) => pss_hash(parameters).unwrap_or_default(),
+        (named, _) => named,
+    };
+    Ok(match hash {
+        SHA224 | SHA224_RSA | SHA224_ECDSA => Sha224::digest(certificate).to_vec(),
+        SHA384 | SHA384_RSA | SHA384_ECDSA => Sha384::digest(certificate).to_vec(),
+        SHA512 | SHA512_RSA | SHA512_ECDSA => Sha512::digest(certificate).to_vec(),
         _ => Sha256::digest(certificate).to_vec(),
     })
 }
 
-/// Finds the signature algorithm OID of an X.509 certificate:
-/// `SEQUENCE { tbsCertificate, SEQUENCE { OID, .. }, .. }`.
-fn signature_algorithm(certificate: &[u8]) -> Option<&[u8]> {
-    const SEQUENCE: u8 = 0x30;
-    const OID: u8 = 0x06;
-
-    let (SEQUENCE, certificate, _) = der_element(certificate)? else {
-        return None;
-    };
+/// Finds the signature algorithm of an X.509 certificate, as its OID and its
+/// encoded parameters: `SEQUENCE { tbsCertificate, AlgorithmIdentifier, .. }`.
+fn signature_algorithm(certificate: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (certificate, _) = der(SEQUENCE, certificate)?;
     let (_, _tbs_certificate, rest) = der_element(certificate)?;
-    let (SEQUENCE, algorithm, _) = der_element(rest)? else {
-        return None;
-    };
-    let (OID, oid, _) = der_element(algorithm)? else {
-        return None;
-    };
+    algorithm_identifier(rest)
+}
+
+/// Finds the hash in the parameters of RSASSA-PSS (RFC 4055):
+/// `SEQUENCE { [0] AlgorithmIdentifier, .. }`.
+fn pss_hash(parameters: &[u8]) -> Option<&[u8]> {
+    let (parameters, _) = der(SEQUENCE, parameters)?;
+    let (hash, _) = der(CONTEXT_0, parameters)?;
+    let (oid, _) = algorithm_identifier(hash)?;
     Some(oid)
+}
+
+const OID: u8 = 0x06;
+const SEQUENCE: u8 = 0x30;
+/// `[0]`, tagged explicitly.
+const CONTEXT_0: u8 = 0xa0;
+
+/// Splits an AlgorithmIdentifier, `SEQUENCE { OID, parameters }`.
+fn algorithm_identifier(data: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (algorithm, _) = der(SEQUENCE, data)?;
+    der(OID, algorithm)
+}
+
+/// Like [`der_element`], for an element that must have the tag `expected`.
+fn der(expected: u8, data: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (tag, contents, rest) = der_element(data)?;
+    (tag == expected).then_some((contents, rest))
 }
 
 /// Splits one DER element off the front of `data`: its tag, its contents, and
@@ -425,7 +455,7 @@ mod tests {
     fn binds_to_a_certificate_with_its_signature_hash() {
         let certificate = test_certificate();
         // sha256WithRSAEncryption
-        let algorithm = signature_algorithm(&certificate).unwrap();
+        let (algorithm, _) = signature_algorithm(&certificate).unwrap();
         assert_eq!(
             algorithm,
             [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]
@@ -433,6 +463,57 @@ mod tests {
 
         let binding = tls_server_end_point(&certificate).unwrap();
         assert_eq!(binding, Sha256::digest(&certificate).to_vec());
+    }
+
+    #[test]
+    fn finds_the_hash_of_each_signature_algorithm() {
+        let rsa = |id| vec![0x30, 13, 6, 9, 42, 0x86, 72, 0x86, 0xf7, 13, 1, 1, id, 5, 0];
+        let ecdsa = |id| vec![0x30, 10, 6, 8, 42, 0x86, 72, 0xce, 61, 4, 3, id];
+        // RSASSA-PSS: the hash, the hash inside MGF1, and the salt's length.
+        let pss = |id, salt| {
+            let hash = [0x30, 13, 6, 9, 96, 0x86, 72, 1, 101, 3, 4, 2, id, 5, 0];
+            let mut der = vec![0x30, 65, 6, 9, 42, 0x86, 72, 0x86, 0xf7, 13, 1, 1, 10];
+            der.extend_from_slice(&[0x30, 52, 0xa0, 15]);
+            der.extend_from_slice(&hash);
+            der.extend_from_slice(&[0xa1, 28, 0x30, 26]);
+            der.extend_from_slice(&[6, 9, 42, 0x86, 72, 0x86, 0xf7, 13, 1, 1, 8]);
+            der.extend_from_slice(&hash);
+            der.extend_from_slice(&[0xa2, 3, 2, 1, salt]);
+            der
+        };
+        // With no parameters, RSASSA-PSS means SHA-1.
+        let pss_sha1 = vec![
+            0x30, 13, 6, 9, 42, 0x86, 72, 0x86, 0xf7, 13, 1, 1, 10, 0x30, 0,
+        ];
+
+        let sha224 = |data: &[u8]| Sha224::digest(data).to_vec();
+        let sha256 = |data: &[u8]| Sha256::digest(data).to_vec();
+        let sha384 = |data: &[u8]| Sha384::digest(data).to_vec();
+        let sha512 = |data: &[u8]| Sha512::digest(data).to_vec();
+        type Hash<'a> = &'a dyn Fn(&[u8]) -> Vec<u8>;
+        let cases: [(&str, Vec<u8>, Hash); 14] = [
+            ("sha1WithRSAEncryption", rsa(5), &sha256),
+            ("sha224WithRSAEncryption", rsa(14), &sha224),
+            ("sha256WithRSAEncryption", rsa(11), &sha256),
+            ("sha384WithRSAEncryption", rsa(12), &sha384),
+            ("sha512WithRSAEncryption", rsa(13), &sha512),
+            ("RSASSA-PSS with SHA-1", pss_sha1, &sha256),
+            ("RSASSA-PSS with SHA-224", pss(4, 28), &sha224),
+            ("RSASSA-PSS with SHA-256", pss(1, 32), &sha256),
+            ("RSASSA-PSS with SHA-384", pss(2, 48), &sha384),
+            ("RSASSA-PSS with SHA-512", pss(3, 64), &sha512),
+            ("ecdsa-with-SHA224", ecdsa(1), &sha224),
+            ("ecdsa-with-SHA256", ecdsa(2), &sha256),
+            ("ecdsa-with-SHA384", ecdsa(3), &sha384),
+            ("ecdsa-with-SHA512", ecdsa(4), &sha512),
+        ];
+        for (name, algorithm, hash) in cases {
+            // An empty tbsCertificate, and the algorithm.
+            let mut certificate = vec![0x30, algorithm.len() as u8 + 2, 0x30, 0];
+            certificate.extend_from_slice(&algorithm);
+            let binding = tls_server_end_point(&certificate).unwrap();
+            assert_eq!(binding, hash(&certificate), "{name}");
+        }
     }
 
     #[test]
