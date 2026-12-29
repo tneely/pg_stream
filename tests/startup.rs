@@ -127,6 +127,17 @@ fn trust_reports_the_session() {
 }
 
 #[test]
+fn a_parameter_reported_again_has_its_latest_value() {
+    let (server, stream) = pair();
+    let encoding = |value| parameter_status("client_encoding", value);
+    let greeting = [encoding("UTF8"), encoding("LATIN1"), ready(b'I')].concat();
+    server.reply(0, &[authentication(OK, b""), greeting].concat());
+
+    let (_, session) = connect(&mut Startup::new("alice"), stream).unwrap();
+    assert_eq!(session.parameter("client_encoding"), Some("LATIN1"));
+}
+
+#[test]
 fn parameters_are_sent_once_in_order() {
     let (server, stream) = pair();
     server.reply(0, &welcome());

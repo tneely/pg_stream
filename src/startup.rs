@@ -427,8 +427,9 @@ impl Session {
     }
 
     /// The value of a parameter the server reported, such as `server_version`.
+    /// If it was reported more than once, the last value counts.
     pub fn parameter(&self, name: &str) -> Option<&str> {
-        let mut parameters = self.parameters.iter();
+        let mut parameters = self.parameters.iter().rev();
         let (_, value) = parameters.find(|(reported, _)| reported == name)?;
         Some(value)
     }
