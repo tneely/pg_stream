@@ -206,7 +206,10 @@ fn error_and_notice_fields() {
     }
     assert_eq!(error.iter().count(), 19);
     assert_eq!(error.as_bytes(), body);
-    assert_eq!(error.to_string(), "ERROR: duplicate key (SQLSTATE 23505)");
+    assert_eq!(
+        error.to_string(),
+        "ERROR: duplicate key (SQLSTATE 23505), hint: hint"
+    );
     assert!(!error.is_fatal());
 
     let owned = error.to_error();
