@@ -688,6 +688,68 @@ fn a_cancelled_finish_still_reports_the_error() {
 }
 
 #[test]
+fn why_the_session_ended_is_not_skipped_with_an_abandoned_cycle() {
+    let shutdown = fatal(
+        "57P01",
+        "terminating connection due to administrator command",
+    );
+    let abandoned = || {
+        let (server, mut conn) = connection();
+        conn.query("SELECT pg_sleep(60)").query("SELECT 1");
+        for _ in 0..2 {
+            drop(conn.response());
+        }
+        server.send(&shutdown).close();
+        conn
+    };
+
+    let mut conn = abandoned();
+    let mut response = conn.response();
+    assert_eq!(sqlstate(now(response.row()).unwrap_err()), "57P01");
+    let end = io::ErrorKind::UnexpectedEof;
+    assert_eq!(io_error(now(response.finish())), end);
+
+    assert_eq!(
+        sqlstate(now(abandoned().response().finish()).unwrap_err()),
+        "57P01"
+    );
+    match now(abandoned().recv()).unwrap() {
+        Message::ErrorResponse(error) => assert_eq!(error.code(), "57P01"),
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+#[test]
+fn why_the_session_ended_is_reported_after_an_error() {
+    let failed = || {
+        let (server, mut conn) = connection();
+        conn.query("SELECT 1 / 0");
+        server.send(&error("22012", "division by zero"));
+        server
+            .send(&fatal("57P01", "terminating connection"))
+            .close();
+        conn
+    };
+
+    // Once the first error has been reported, the second is left.
+    let mut conn = failed();
+    let mut response = conn.response();
+    assert_eq!(sqlstate(now(response.row()).unwrap_err()), "22012");
+    assert_eq!(sqlstate(now(response.finish()).unwrap_err()), "57P01");
+
+    // Otherwise the first goes first.
+    let mut conn = failed();
+    assert_eq!(
+        sqlstate(now(conn.response().finish()).unwrap_err()),
+        "22012"
+    );
+    assert_eq!(
+        sqlstate(now(conn.response().finish()).unwrap_err()),
+        "57P01"
+    );
+}
+
+#[test]
 fn a_reply_that_does_not_match_is_left_unread() {
     let (server, mut conn) = connection();
     server.send(&message(b'1', b"")).send(&message(b'2', b""));

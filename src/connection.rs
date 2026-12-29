@@ -289,6 +289,13 @@ impl<S> Connection<S> {
         }
     }
 
+    /// Whether the message at the front of the read buffer is an error that
+    /// ends the session. Nothing follows it, not even a ReadyForQuery.
+    pub(crate) fn ends_session(&self, code: u8, body_len: usize) -> bool {
+        let error = || ErrorResponse::try_parse(self.read.body(body_len));
+        code == code::ERROR_RESPONSE && error().is_some_and(|error| error.is_fatal())
+    }
+
     /// Consumes an ErrorResponse and turns it into the error to return.
     pub(crate) fn take_error(&mut self, body_len: usize) -> Error {
         const CODE: u8 = code::ERROR_RESPONSE;
@@ -508,6 +515,11 @@ impl<S: Transport> Connection<S> {
             if self.starts_open_copy(code) {
                 self.state.desynchronized = true;
                 return Poll::Ready(Err(ProtocolError::Desynchronized.into()));
+            }
+            // No more replies will come. Whoever reads next is told why.
+            if self.ends_session(code, body_len) {
+                self.state.abandoned = 0;
+                break;
             }
             self.discard(code, body_len)?;
         }
