@@ -64,6 +64,10 @@ impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin> Transport for T {
 /// batch of requests before queueing the next, or use an async transport.
 ///
 /// The stream must be in blocking mode: `WouldBlock` is reported as an error.
+///
+/// If the stream has a write timeout, give it a read timeout as well. A read
+/// first sends what is queued, and if that times out goes on to read, since
+/// the server may be waiting for its replies to be taken.
 #[derive(Debug)]
 pub struct Blocking<S>(pub S);
 
